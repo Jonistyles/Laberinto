@@ -187,6 +187,8 @@ function steer(wx,wy){
   return[(c%N)-px,((c/N)|0)-py]}
 function free(x,y){const r=.3;for(const a of[-r,r])for(const b of[-r,r]){const tx=Math.round(x+a),ty=Math.round(y+b);if(tx<0||ty<0||tx>=N||ty>=N||maze[ty*N+tx])return false}return true}
 function moveDir(dx,dy,len){
+  const tx=Math.round(cxf),ty=Math.round(cyf),ex=tx+dx,ey=ty+dy;
+  if(ex<0||ey<0||ex>=N||ey>=N||maze[ey*N+ex]){const rem=dx>0?tx-cxf:dx<0?cxf-tx:dy>0?ty-cyf:cyf-ty;if(rem<=.001)return false;len=Math.min(len,rem)}
   const sx=dx?cxf:Math.round(cxf),sy=dy?cyf:Math.round(cyf);
   if(!free(sx+dx*.12,sy+dy*.12))return false;
   const n=Math.max(1,Math.ceil(len/.07)),st=len/n;
@@ -318,11 +320,13 @@ function loop(){
     const dark=fx.blk>now&&phase==='run';
     const dt=Math.min(.05,(now-lastFrame)/1000||0);lastFrame=now;
     let dir=null;
-    if(tgt&&lastM){
-      if(Math.hypot(tgt.x-lastM.x,tgt.y-lastM.y)>lastM.ts*.35){
-        if(steerK!==px*10000+py||now-steerT>90){steerK=px*10000+py;steerT=now;steerD=steer(vx+(tgt.x-lastM.cx)/lastM.ts,vy+(tgt.y-lastM.cy)/lastM.ts)}
-        dir=steerD?[steerD]:null}
-      else steerD=null}
+    if(tgt&&lastM){const dx=tgt.x-lastM.x,dy=tgt.y-lastM.y,ax=Math.abs(dx),ay=Math.abs(dy),c=[];
+      if(Math.hypot(dx,dy)>lastM.ts*.3){
+        const bx=lastAx==='x'?1.3:1,by=lastAx==='y'?1.3:1,mn=lastM.ts*.1;
+        if(ax>mn)c.push([Math.sign(dx),0,ax*bx]);
+        if(ay>mn)c.push([0,Math.sign(dy),ay*by]);
+        c.sort((p,q)=>q[2]-p[2])}
+      dir=c.length?c:null}
     else if(held)dir=[[held[0],held[1]]];
     if(dir&&phase==='run'&&fx.frz<=now&&fx.stk<=now){
       const sp=(fx.spd>now?13:8)*dt;
