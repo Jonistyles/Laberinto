@@ -41,20 +41,28 @@ canvas{width:100%;height:100%;display:block;touch-action:none}
 #cbar input{margin:0;flex:1}
 #cbar button{touch-action:auto;padding:10px 14px;font-size:15px}
 #glueBtn{width:56px;height:56px;border-radius:50%;padding:0;font-size:22px;background:var(--card);border:1px solid var(--mut);touch-action:auto}
+#mk,#jn{width:100%;margin:6px 0}
+#jn{background:var(--card);color:var(--fg);border:1px solid var(--mut)}
+#spec{flex-direction:column;border-radius:16px;white-space:normal;max-width:96%}
+#spchips{display:flex;flex-wrap:wrap;justify-content:center}
+#sprow{display:flex;align-items:center;gap:8px;justify-content:center}
 </style></head><body>
 <div id="app">
 <div id="lobby">
 <h1>🌀 Laberinto Carrera</h1>
 <p>Hasta 8 jugadores. Laberinto enorme, con niebla: solo ves lo que tenés cerca. El primero en llegar a la ★ gana.</p>
 <input id="nm" placeholder="Tu nombre" maxlength="12">
-<input id="cd" placeholder="Código de sala (ej: tigre)" maxlength="12">
+<input id="cd" placeholder="Código de la sala (solo para unirte)" maxlength="12">
 <p style="margin:10px 0 0">Elegí tu color y tu emoji</p><div id="cols" class="row"></div><div id="emos" class="row"></div>
-<button id="go">Entrar</button>
+<button id="mk">🆕 Crear sala nueva</button>
+<p style="margin:12px 0 4px">o unite a la sala de un amigo:</p>
+<button id="jn">🚪 Unirme con el código</button>
+<button id="go" style="display:none"></button>
 <p id="msg"></p>
 </div>
 <div id="game">
 <div id="hud"></div>
-<div id="wrap"><canvas id="cv"></canvas><div id="ov"></div><div id="toast"></div><div id="chatlog"></div><div id="spec"><button id="sp0">◀</button><span id="spn"></span><button id="sp1">▶</button></div><div id="cbar"><input id="ci" maxlength="80" placeholder="Escribí un mensaje…"><button id="cs">Enviar</button></div></div>
+<div id="wrap"><canvas id="cv"></canvas><div id="ov"></div><div id="toast"></div><div id="chatlog"></div><div id="spec"><div id="spchips"></div><div id="sprow"><button id="sp0">◀</button><span id="spn"></span><button id="sp1">▶</button></div></div><div id="cbar"><input id="ci" maxlength="80" placeholder="Escribí un mensaje…"><button id="cs">Enviar</button></div></div>
 <div id="pad"><button id="chatBtn">💬</button><span style="color:var(--mut);font-size:13px;text-align:center;padding:0 8px">Arrastrá el dedo sobre el mapa para moverte</span><button id="glueBtn" style="visibility:hidden">🪤</button></div>
 </div>
 </div>
@@ -65,7 +73,8 @@ let N=45,R=4,rr=4,items=new Map(),dist=null,roundEnded=false,curMatch=0,myPts=0,
 let room=null,solo={},name='',code='',maze=null,seen=null,curSeed=0,phase='wait',startAt=0,runStart=0;
 let px=1,py=1,vx=1,vy=1,held=null,lastStep=0,sendT=0,cxf=1,cyf=1,sentX=1,sentY=1,lastFrame=0,lastAx='x';
 const disp={};
-try{$('#nm').value=localStorage.getItem('lab-nm')||'';$('#cd').value=localStorage.getItem('lab-cd')||''}catch(e){}
+try{$('#nm').value=localStorage.getItem('lab-nm')||'';$('#cd').value=''}catch(e){}
+{const qs=new URLSearchParams(location.search).get('sala');if(qs){$('#cd').value=qs.toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,12);$('#msg').textContent='Te invitaron a la sala “'+$('#cd').value+'”. Poné tu nombre y tocá “Unirme”.'}}
 
 function openRoom(code){return new Promise((ok,no)=>{
   const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+encodeURIComponent(code));
@@ -95,14 +104,25 @@ function pick(){document.querySelectorAll('#cols .sw').forEach(b=>b.classList.to
 COLORS.forEach(c=>{const b=document.createElement('button');b.className='sw';b.dataset.v=c;b.style.background=c;b.onclick=()=>{myCol=c;pick()};$('#cols').appendChild(b)});
 ['',...EMOS].forEach(e=>{const b=document.createElement('button');b.className='sw';b.dataset.v=e;b.textContent=e||'✖';b.onclick=()=>{myEmo=e;pick()};$('#emos').appendChild(b)});
 pick();
+let entryMode='join';
+function genCode(){const w=['lobo','tigre','puma','zorro','gato','pampa','sol','rio'];return w[Math.floor(Math.random()*w.length)]+(10+Math.floor(Math.random()*90))}
+$('#mk').onclick=()=>{entryMode='create';$('#go').onclick()};
+$('#jn').onclick=()=>{entryMode='join';$('#go').onclick()};
+function invite(b){const url=location.href.split('#')[0].split('?')[0]+'?sala='+encodeURIComponent(code),txt='Jugá conmigo al Laberinto Carrera 🌀 Entrá acá: '+url+' (sala: '+code+')';
+  if(navigator.share){navigator.share({text:txt}).catch(()=>{});return}
+  if(navigator.clipboard)navigator.clipboard.writeText(txt).then(()=>{b.textContent='✅ Copiado, pegalo en WhatsApp'},()=>{b.textContent='Código: '+code});
+  else b.textContent='Código: '+code}
 $('#go').onclick=async()=>{
   name=($('#nm').value.trim()||'Jugador').slice(0,12);
-  code=($('#cd').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'')||'sala').slice(0,12);
+  code=$('#cd').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,12);
+  if(entryMode==='create')code=genCode();
+  else if(!code){$('#msg').textContent='Escribí el código de la sala a la que te querés unir.';return}
   try{localStorage.setItem('lab-nm',name);localStorage.setItem('lab-cd',code);localStorage.setItem('lab-col',myCol);localStorage.setItem('lab-emo',myEmo)}catch(e){}
   $('#msg').textContent='Conectando…';
   try{
     room=await openRoom(code);
     await new Promise(r=>setTimeout(r,700));
+    if(entryMode==='join'&&room.peers().length<=1){try{await room.leave()}catch(e){}room=null;$('#msg').textContent='No encontré esa sala. Revisá el código o pedile al anfitrión que la cree primero.';return}
     if(room.peers().length>8){await room.leave();room=null;$('#msg').textContent='Sala llena (máx. 8). Probá otro código.';return}
     room.onPeers(sync);
   }catch(e){room=null;solo={};if(e==='full'){$('#msg').textContent='Sala llena (máx. 8). Probá otro código.';return}}
@@ -210,9 +230,10 @@ function checkEnd(){
   if(roundEnded||(phase!=='run'&&phase!=='done'))return;
   const ps=sorted().filter(p=>p.presence.r===curSeed);
   const fin=ps.filter(p=>typeof p.presence.done==='number').sort((a,b)=>a.presence.done-b.presence.done);
-  if(!fin.length||!(fin.length===ps.length||performance.now()-runStart>fin[0].presence.done+45000))return;
+  const need=ps.length>=4?4:Math.max(1,ps.length-1);
+  if(fin.length<need)return;
   roundEnded=true;const i=fin.findIndex(p=>p.isMe);
-  if(i>=0)myPts+=PTS[i]||1;
+  if(i>=0&&i<4)myPts+=PTS[i];
   phase='over';setP({pts:myPts});ui();
 }
 addEventListener('keydown',e=>{
@@ -230,7 +251,7 @@ const tend=()=>{tgt=null;held=null};
 cvEl.onpointerup=cvEl.onpointercancel=tend;
 
 const fmt=ms=>(ms/1000).toFixed(1)+'s';
-const IC={lin:'💡',blk:'🌑',spd:'👟',frz:'🧊',glue:'🪤',eat:'👹'},PTS=[10,7,5,4,3,2,1,1];
+const IC={lin:'💡',blk:'🌑',spd:'👟',frz:'🧊',glue:'🪤',eat:'👹'},PTS=[10,7,5,4];
 function startRound(nm){const h=sorted()[0].presence;setP({seed:Math.floor(Math.random()*2147483646)+1,rd:nm?1:(h.rd||1)+1,m:nm?Math.floor(Math.random()*1e9)+1:(h.m||1)})}
 function ui(){
   const ps=sorted(),host=isHost(),ov=$('#ov'),hud=$('#hud'),HP=ps[0].presence;
@@ -247,7 +268,7 @@ function ui(){
     hud.appendChild(c);
   });
   const t=document.createElement('span');t.id='timer';hud.appendChild(t);
-  ov.style.display='block';ov.textContent='';
+  ov.style.display='block';ov.textContent='';ov.style.width='';
   const el=(tag,tx,st)=>{const e=document.createElement(tag);e.textContent=tx;if(st)e.style.cssText=st;ov.appendChild(e);return e};
   const sub=tx=>el('p',tx,'margin:6px 0');
   const btn=(tx,fn)=>{const b=el('button',tx,'touch-action:auto;margin-top:8px');b.onclick=fn};
@@ -261,8 +282,20 @@ function ui(){
   if(phase==='run'){ov.style.display='none';return}
   if(phase==='count'){el('h2','Preparate…');if(tot>1)sub('Ronda '+curRd+' de '+tot);return}
   if(phase==='wait'){
-    el('h2','Sala “'+code+'”');sub(ps.length+'/8 jugadores');opts();
-    if(host)btn('¡Empezar!',()=>startRound(true));else sub('Esperando que el anfitrión empiece…');
+    ov.style.width='min(420px,92%)';
+    el('div','SALA','font-size:12px;letter-spacing:3px;color:#999');
+    el('h2',code.toUpperCase(),'font-size:34px;letter-spacing:3px;margin:0 0 8px');
+    const inv=el('button','📤 Invitar amigos','touch-action:auto;font-size:14px;padding:8px 14px');inv.onclick=()=>invite(inv);
+    el('p',ps.length+' / 8 jugadores','margin:12px 0 6px;font-weight:700');
+    const g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px';
+    for(let i=0;i<8;i++){const p=ps[i],d=document.createElement('div');
+      d.style.cssText='padding:6px 8px;border-radius:10px;font-size:14px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'+(p?'border:2px solid '+color(p):'border:2px dashed #666;color:#888');
+      d.textContent=p?((safeEmo(p.presence.emo)||'●')+' '+String(p.presence.name||'?').slice(0,12)+(i===0?' 👑':'')+(p.isMe?' (vos)':'')):'Esperando…';
+      g.appendChild(d)}
+    ov.appendChild(g);opts();
+    el('p','Suman puntos los primeros 4 en llegar. La ronda termina cuando llega el cuarto (o cuando queda uno solo sin llegar, si son menos de 4).','font-size:12px;color:#999;margin:6px 0');
+    if(host)btn('¡Empezar partida!',()=>startRound(true));else sub('Esperando que el anfitrión empiece…');
+    const ex=el('button','Salir de la sala','background:none;color:#999;font-size:13px;touch-action:auto;margin-top:4px');ex.onclick=()=>location.reload();
     return;
   }
   if(phase==='done'){ov.style.display='none';updSpec();return}
@@ -275,7 +308,7 @@ function ui(){
   const last=curRd>=tot,rank=ps.slice().sort((a,b)=>(b.presence.pts||0)-(a.presence.pts||0));
   el('h2',last&&tot>1?'🏆 ¡Ganó '+String(rank[0].presence.name||'?').slice(0,12)+'!':'Resultados','font-size:22px');
   rank.forEach((p,i)=>{const fi=fin.indexOf(p),em=safeEmo(p.presence.emo);
-    el('div',(i+1)+'. '+(em?em+' ':'')+String(p.presence.name||'?').slice(0,12)+' — '+(p.presence.pts||0)+' pts'+(fi>=0?' (+'+(PTS[fi]||1)+')':''),'text-align:left;font-size:14px;margin:3px 0')});
+    el('div',(i+1)+'. '+(em?em+' ':'')+String(p.presence.name||'?').slice(0,12)+' — '+(p.presence.pts||0)+' pts'+(fi>=0&&fi<4?' (+'+PTS[fi]+')':'')+(fi>=0?' 🏁 '+fmt(p.presence.done):' — no llegó'),'text-align:left;font-size:14px;margin:3px 0')});
   if(host){if(!last)btn('Siguiente ronda',()=>startRound(false));else{opts();btn('Nueva partida',()=>startRound(true))}}
   else sub(last?'Esperando al anfitrión…':'Esperando la siguiente ronda…');
 }
@@ -306,9 +339,16 @@ function specList(){return sorted().filter(p=>!p.isMe&&p.presence.r===curSeed&&t
 function specTarget(){const l=specList();if(!l.length)return null;return l.find(p=>p.peer===specPeer)||l.find(p=>typeof p.presence.done!=='number')||l[0]}
 function specStep(d){const l=specList();if(!l.length)return;const t=specTarget();let i=l.findIndex(p=>p.peer===t.peer);i=(i+d+l.length)%l.length;specPeer=l[i].peer}
 $('#sp0').onclick=()=>specStep(-1);$('#sp1').onclick=()=>specStep(1);
-function updSpec(){const sp=$('#spec');if(phase!=='done'){sp.style.display='none';return}
-  const tg=specTarget(),fin=sorted().filter(p=>p.presence.r===curSeed&&typeof p.presence.done==='number').sort((a,b)=>a.presence.done-b.presence.done),i=fin.findIndex(p=>p.isMe);
-  sp.style.display='flex';$('#spn').textContent=(i>=0?'¡Llegaste #'+(i+1)+'! ':'¡Llegaste! ')+(tg?'👀 '+String(tg.presence.name||'?').slice(0,10):'')}
+let specSig='';
+function updSpec(){const sp=$('#spec');if(phase!=='done'){sp.style.display='none';specSig='';return}
+  const tg=specTarget(),l=specList(),fin=sorted().filter(p=>p.presence.r===curSeed&&typeof p.presence.done==='number').sort((a,b)=>a.presence.done-b.presence.done),i=fin.findIndex(p=>p.isMe);
+  sp.style.display='flex';
+  const sig=l.map(p=>p.peer+(typeof p.presence.done==='number'?'d':'r')+(p.presence.name||'')).join(',')+'|'+(tg?tg.peer:'');
+  if(sig!==specSig){specSig=sig;const c=$('#spchips');c.textContent='';
+    l.forEach(p=>{const b=document.createElement('button'),on=tg&&tg.peer===p.peer;b.textContent=(safeEmo(p.presence.emo)||'●')+' '+String(p.presence.name||'?').slice(0,8)+(typeof p.presence.done==='number'?' ✓':'');
+      b.style.cssText='font-size:12px;padding:4px 8px;margin:2px;touch-action:auto;color:#fff;border:2px solid '+color(p)+';background:'+(on?color(p):'transparent');
+      b.onclick=()=>{specPeer=p.peer;specSig=''};c.appendChild(b)})}
+  $('#spn').textContent=(i>=0?'¡Llegaste #'+(i+1)+'! ':'¡Llegaste! ')+(tg?'👀 '+String(tg.presence.name||'?').slice(0,10):'')}
 const cv=$('#cv'),ctx=cv.getContext('2d');
 function loop(){
   const dpr=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
